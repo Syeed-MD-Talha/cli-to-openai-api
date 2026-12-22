@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+python-dotenv
+pywebview>=6
+pystray
+pillow
+pyinstaller
+# tests only
+pytest
+httpx

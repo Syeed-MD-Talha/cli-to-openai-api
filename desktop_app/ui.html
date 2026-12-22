@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent Gateway</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #edf0f4; --surface: #fff; --sunk: #f5f7fa; --line: #d9dfe7; --ink: #121a26; --muted: #566375;
+  --accent: var(--live); --accent-soft: color-mix(in srgb, var(--live) 12%, #fff); --bad: #b2300d; --off: #dde3ea;
+  --live: #2336d9; --alert: #b2300d;
+  --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #10141a; --surface: #181e27; --sunk: #131820; --line: #2a333f; --ink: #e9edf3; --muted: #98a5b6;
+  --accent: color-mix(in srgb, var(--live) 46%, #fff); --accent-soft: color-mix(in srgb, var(--live) 34%, var(--surface)); --bad: #ff8f6b; --off: #1d242e; --live: #2b3fe6; --alert: #a62c0b;
+}
+/* colours to choose from in Settings. Red and grey are left out: they mean "problem" and "off" */
+:root[data-color="teal"], .colors [data-color="teal"] { --live: #0b6b70; }
+:root[data-color="green"], .colors [data-color="green"] { --live: #1d6b34; }
+:root[data-color="violet"], .colors [data-color="violet"] { --live: #6029cf; }
+:root[data-color="plum"], .colors [data-color="plum"] { --live: #8a2468; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--text); display: flex; flex-direction: column;
+  user-select: none; cursor: default; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.012em; line-height: 1.2; }
+.mono { font-family: var(--mono); font-size: 13px; }
+.muted { color: var(--muted); }
+
+/* top bar */
+header { display: flex; align-items: center; justify-content: space-between; padding: 14px 28px 12px; }
+.brand { display: flex; align-items: center; gap: 10px; font: 600 15px var(--display); }
+.brand svg { width: 26px; height: 26px; }
+nav { display: flex; gap: 4px; }
+nav button { padding: 7px 14px; border-radius: 8px; color: var(--muted); font-weight: 600; }
+nav button:hover { color: var(--ink); }
+nav button[aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+main { flex: 1; overflow-y: auto; padding: 4px 16px 28px 28px; scrollbar-gutter: stable; }
+main::-webkit-scrollbar { width: 12px; }
+main::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 40%, transparent); border: 3px solid var(--bg); border-radius: 6px; }
+main::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+section { max-width: 1040px; margin: 0 auto; }
+#home { min-height: 100%; display: flex; flex-direction: column; }
+
+/* status panel: its colour is the status light */
+.panel { --on: #fff; border-radius: 20px; padding: 32px 36px 32px; color: var(--on); background: var(--live);
+  transition: background-color .45s ease, color .45s ease; }
+.panel[data-state="alert"] { background: var(--alert); }
+.panel[data-state="off"], .panel[data-state="wait"] { background: var(--off); --on: var(--ink); }
+.panel-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.panel h1 { font-size: clamp(36px, 5.6vw, 54px); letter-spacing: -.035em; line-height: 1.08; }
+.panel p { margin-top: 10px; font-size: 15px; max-width: 54ch; opacity: .88; min-height: 21px; }
+.panel .act { margin-top: 14px; padding: 8px 16px; border-radius: 9px; background: #fff; color: #7c2109; font-weight: 600; }
+.panel :focus-visible { outline-color: currentColor; }
+.route { display: grid; grid-template-columns: auto 1fr auto 1fr auto; align-items: center; margin-top: 48px; }
+.stop { display: grid; grid-template-columns: auto auto; column-gap: 11px; align-items: center; }
+.stop i { width: 14px; height: 14px; border-radius: 50%; border: 3px solid currentColor; grid-row: span 2; }
+.stop.on i { background: currentColor; }
+.stop b { font-weight: 600; line-height: 1.3; }
+.stop span { font-size: 12.5px; line-height: 1.35; opacity: .82; }
+.stop span.mono { font-size: 12px; }
+.wire { height: 2px; margin: 0 18px; position: relative; overflow: hidden; min-width: 24px;
+  background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 10px); opacity: .5; }
+.wire.on { background: currentColor; opacity: .75; }
+.wire.busy { height: 4px; border-radius: 2px; opacity: 1; background: color-mix(in srgb, currentColor 30%, transparent); }
+.wire.busy::after { content: ""; position: absolute; inset: 0; width: 34%; border-radius: 2px; background: currentColor;
+  animation: run 1.1s linear infinite; }
+@keyframes run { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+
+/* switches */
+.switch { position: relative; flex: none; width: 46px; height: 26px; border-radius: 13px; background: color-mix(in srgb, var(--muted) 50%, transparent);
+  transition: background-color .2s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  transition: transform .2s; box-shadow: 0 1px 2px #0004; }
+.switch[aria-checked="true"] { background: var(--live); }
+.switch[aria-checked="true"]::after { transform: translateX(20px); }
+.switch:disabled { opacity: .55; cursor: progress; }
+.panel .switch { width: 72px; height: 40px; border-radius: 20px; }
+.panel .switch::after { top: 4px; left: 4px; width: 32px; height: 32px; }
+.panel .switch[aria-checked="true"] { background: #ffffff40; }
+.panel .switch[aria-checked="true"]::after { transform: translateX(32px); }
+
+/* connect */
+.connect { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.card { background: var(--surface); border-radius: 14px; box-shadow: 0 0 0 1px var(--line); }
+.field { display: flex; align-items: center; gap: 6px; padding: 13px 10px 13px 20px; min-width: 0; }
+.field > div { flex: 1; min-width: 0; }
+.field .label { font-size: 12.5px; color: var(--muted); }
+.field .mono { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; cursor: text; }
+.btn { padding: 7px 13px; border-radius: 8px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.btn:hover { background: var(--accent-soft); }
+.btn.solid { background: var(--live); color: #fff; }
+.btn.solid:hover { filter: brightness(1.12); }
+.btn.line { box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+.btn:disabled { opacity: .5; cursor: default; }
+
+/* lower home */
+.lower { display: grid; grid-template-columns: 1fr 300px; gap: 14px; margin-top: 14px; flex: 1; }
+.pad { padding: 18px 20px; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.head h2 { font-size: 16px; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; font-variant-numeric: tabular-nums; }
+td { padding: 7px 0; border-top: 1px solid var(--line); }
+td:not(:first-child) { padding-left: 14px; }
+td:last-child { text-align: right; }
+.fail { color: var(--bad); font-weight: 600; }
+.empty { margin-top: 8px; max-width: 46ch; }
+
+/* models */
+.title { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 14px 0 18px; }
+.title h1 { font-size: 28px; letter-spacing: -.02em; }
+.title p { margin-top: 4px; max-width: 62ch; }
+.group { font-size: 15px; margin: 24px 0 10px; }
+.model { display: grid; grid-template-columns: minmax(0, 1fr) 300px 72px; gap: 20px; align-items: center; padding: 15px 14px 15px 20px; }
+.model + .model { border-top: 1px solid var(--line); }
+.model h3 { font-size: 19px; display: flex; align-items: center; gap: 10px; }
+.model .mono { color: var(--muted); user-select: text; }
+.tag { font: 600 12px var(--text); letter-spacing: 0; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 6px; }
+.older .model { padding-block: 9px; }
+.older h3 { font-size: 15px; }
+.ladder { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; align-items: end; }
+.ladder button { display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; height: 58px; font-size: 12px; color: var(--muted); border-radius: 5px; }
+.ladder button::before { content: ""; display: block; border-radius: 4px; height: calc(3px + var(--n) * 5.6px); background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  transition: background-color .15s; }
+.ladder button:has(~ button:hover)::before, .ladder button:hover::before,
+.ladder button:has(~ button:focus-visible)::before, .ladder button:focus-visible::before { background: var(--accent); }
+.ladder button:hover, .ladder button:focus-visible { color: var(--ink); }
+.older .ladder button { height: 44px; }
+.older .ladder button::before { height: calc(3px + var(--n) * 2.6px); }
+
+/* settings */
+.set { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 20px; }
+.set + .set { border-top: 1px solid var(--line); }
+.set b { font-weight: 600; display: block; }
+.set select, .set input { background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+.set select { width: 230px; }
+.set input { width: 92px; font-family: var(--mono); font-size: 13px; user-select: text; }
+.inline { display: flex; align-items: center; gap: 10px; }
+.colors { display: flex; gap: 12px; }
+.colors button { width: 30px; height: 30px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--line); }
+.colors button[aria-checked="true"] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5.5px var(--ink); }
+.foot { margin-top: 22px; font-size: 12.5px; }
+
+#toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; max-width: 80vw;
+  background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-weight: 600; transition: opacity .18s, transform .18s; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+@media (max-width: 860px) {
+  .lower { grid-template-columns: 1fr; }
+  .model { grid-template-columns: minmax(0, 1fr) 250px 66px; gap: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+  .wire.busy::after { animation: none; width: 100%; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--live)"/><path d="M9 16h11" stroke="#fff" stroke-width="2.8"/><circle cx="9" cy="16" r="3.9" fill="#fff"/><circle cx="22.5" cy="16" r="3.2" fill="var(--live)" stroke="#fff" stroke-width="2.6"/></svg>
+    <span id="app">Agent Gateway</span>
+  </div>
+  <nav aria-label="Pages">
+    <button data-page="home" aria-current="page">Home</button>
+    <button data-page="models">Models</button>
+    <button data-page="settings">Settings</button>
+  </nav>
+</header>
+
+<main>
+<section id="home">
+  <div class="panel" id="panel" data-state="wait">
+    <div class="panel-top">
+      <div aria-live="polite">
+        <h1 id="headline">Starting</h1>
+        <p id="detail"></p>
+        <button class="act" id="act" hidden></button>
+      </div>
+      <button class="switch" role="switch" id="power" aria-label="Gateway" aria-checked="false"></button>
+    </div>
+    <div class="route">
+      <div class="stop on"><i></i><b>Your software</b><span>Any OpenAI-compatible app</span></div>
+      <div class="wire" id="wire1"></div>
+      <div class="stop" id="stop-gw"><i></i><b>Gateway</b><span class="mono" id="gw-port"></span></div>
+      <div class="wire" id="wire2"></div>
+      <div class="stop" id="stop-cli"><i></i><b>Claude Code</b><span id="cli-text"></span></div>
+    </div>
+  </div>
+
+  <div class="connect">
+    <div class="card field"><div><span class="label">Base URL</span><span class="mono" id="url"></span></div>
+      <button class="btn" id="copy-url">Copy</button></div>
+    <div class="card field"><div><span class="label">Gateway key</span><span class="mono" id="key"></span></div>
+      <button class="btn" id="reveal">Show</button><button class="btn" id="copy-key">Copy</button></div>
+  </div>
+
+  <div class="lower">
+    <div class="card pad">
+      <div class="head"><h2>Recent requests</h2><span class="muted" id="total"></span></div>
+      <table id="requests"></table>
+      <p class="muted empty" id="no-requests">Requests appear here as your software sends them. Only the time, model and result are kept, never the messages.</p>
+    </div>
+    <div class="card pad">
+      <div class="head"><h2>Test API</h2><button class="switch" role="switch" id="mock" aria-label="Test API" aria-checked="false"></button></div>
+      <p class="muted" id="mock-text" style="margin-top:6px"></p>
+      <button class="btn" id="copy-mock" style="margin:8px 0 -6px -13px" hidden>Copy address</button>
+    </div>
+  </div>
+</section>
+
+<section id="models" hidden>
+  <div class="title"><div><h1>Models</h1><p class="muted" id="models-text"></p></div>
+    <button class="btn line" id="refresh">Refresh</button></div>
+  <div class="card" id="current"></div>
+  <h2 class="group" id="older-title">Earlier models</h2>
+  <div class="card older" id="older"></div>
+</section>
+
+<section id="settings" hidden>
+  <div class="title"><h1>Settings</h1></div>
+  <div class="card">
+    <div class="set"><div><b>Start with Windows</b><span class="muted">Opens quietly in the tray when you sign in</span></div><button class="switch" role="switch" data-option="autostart" aria-label="Start with Windows"></button></div>
+    <div class="set"><div><b>Keep running when the window closes</b><span class="muted">Quit from the tray icon instead</span></div><button class="switch" role="switch" data-option="hide_on_close" aria-label="Keep running when the window closes"></button></div>
+    <div class="set"><div><b>Start the test API too</b><span class="muted">A pretend task service for trying out agents</span></div><button class="switch" role="switch" data-option="start_mock" aria-label="Start the test API too"></button></div>
+  </div>
+  <h2 class="group">Appearance</h2>
+  <div class="card">
+    <div class="set"><div><b>Color</b><span class="muted">Light or dark follows your Windows setting</span></div><div class="colors" id="colors" role="radiogroup" aria-label="Color"></div></div>
+  </div>
+  <h2 class="group">When your software doesn't choose</h2>
+  <div class="card">
+    <div class="set"><label for="model"><b>Model</b></label><select id="model"></select></div>
+    <div class="set"><label for="effort"><b>Effort</b></label><select id="effort"></select></div>
+  </div>
+  <h2 class="group">Connection</h2>
+  <div class="card">
+    <form class="set" id="ports"><div><b>Ports</b><span class="muted">Your software needs the new base URL after a change</span></div>
+      <div class="inline"><label for="p1">Gateway</label><input id="p1" inputmode="numeric" maxlength="5"><label for="p2">Test API</label><input id="p2" inputmode="numeric" maxlength="5"><button class="btn line">Save</button></div></form>
+    <div class="set"><div><b>Gateway key</b><span class="muted" id="key-help">Making a new key stops the current one working</span></div><button class="btn line" id="new-key">Make new key</button></div>
+  </div>
+  <p class="muted foot" id="foot"></p>
+</section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+let S = null, showKey = false, drawn = "", toastTimer;
+
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2200);
+}
+function copy(value, what) {
+  const box = el("textarea", { value });
+  box.style.cssText = "position:fixed;opacity:0";
+  document.body.append(box);
+  box.select();
+  const ok = document.execCommand("copy");
+  box.remove();
+  toast(ok ? `Copied ${what}` : "Could not copy. Select the text and press Ctrl+C.");
+}
+async function call(name, ...args) {
+  const next = await pywebview.api[name](...args);
+  if (next) { render(next); if (next.problem) toast(next.problem); }
+  return next;
+}
+function page(name) {
+  for (const s of document.querySelectorAll("section")) s.hidden = s.id !== name;
+  for (const b of document.querySelectorAll("nav button"))
+    b.dataset.page === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  document.querySelector("main").scrollTop = 0;
+}
+
+function status(s) {
+  const gw = s.servers.gateway, cli = s.cli;
+  if (gw.busy) return ["wait", gw.running ? "Stopping" : "Starting", ""];
+  if (gw.error) return ["alert", "The gateway couldn't start", gw.error, "Change the port", () => page("settings")];
+  if (!gw.running) return ["off", "The gateway is off", "Turn it on so your software can reach Claude Code."];
+  if (cli.ready === false && !cli.installed) return ["alert", "Claude Code isn't installed", "The gateway needs it on this PC. Install it, sign in, then check again.", "Get Claude Code", () => { pywebview.api.open_link("install"); watchInstall(); }];
+  if (cli.ready === false) return ["alert", "Claude Code needs you", cli.text, "Sign in", () => call("sign_in")];
+  if (s.activity.active) return ["live", "Answering", s.activity.active === 1 ? "One request is on its way." : `${s.activity.active} requests are on their way.`];
+  return ["live", "Ready", "Paste the base URL and key below into your software."];
+}
+let installTimer;
+function watchInstall() {
+  clearInterval(installTimer);
+  installTimer = setInterval(async () => { if ((await call("refresh")).cli.installed) clearInterval(installTimer); }, 10000);
+}
+
+function render(s) {
+  S = s;
+  const gw = s.servers.gateway, mock = s.servers.mock, [state, headline, detail, action, run] = status(s);
+  $("panel").dataset.state = state;
+  text("headline", headline); text("detail", detail);
+  $("act").hidden = !action; text("act", action || ""); $("act").onclick = run || null;
+  color(s.settings.color);
+  flip($("power"), gw.running, gw.busy);
+  const on = gw.running && !gw.busy, busy = on && s.activity.active > 0, cli = s.cli.ready === true;
+  $("stop-gw").classList.toggle("on", on); $("stop-cli").classList.toggle("on", cli);
+  $("wire1").className = "wire" + (busy ? " busy" : on ? " on" : "");
+  $("wire2").className = "wire" + (busy ? " busy" : on && cli ? " on" : "");
+  text("gw-port", `127.0.0.1:${gw.port}`);
+  text("cli-text", !s.cli.installed && s.cli.ready === false ? "Not installed" : s.cli.ready === false ? "Not signed in" : s.cli.text.replace(/\.$/, ""));
+  text("app", s.app); text("url", s.url);
+  text("key", showKey ? s.key : s.key.slice(0, 3) + "•".repeat(18)); text("reveal", showKey ? "Hide" : "Show");
+
+  flip($("mock"), mock.running, mock.busy);
+  text("mock-text", mock.error || (mock.running ? `Running at 127.0.0.1:${mock.port}` : "A pretend task service for trying out agents."));
+  $("mock-text").classList.toggle("fail", !!mock.error); $("copy-mock").hidden = !mock.running;
+
+  const a = s.activity;
+  text("total", a.total ? `${a.total} since start` : "");
+  $("no-requests").hidden = a.items.length > 0;
+  $("requests").replaceChildren(...a.items.slice(0, 5).map(r => {
+    const id = s.aliases[r.model] || r.model, known = s.models.find(m => m.id === id);
+    const bad = { 401: "Wrong key", 429: "Limit reached", 504: "Timed out", 0: "Cancelled" }[r.status] || (r.status >= 400 ? `Error ${r.status}` : "");
+    return el("tr", {}, el("td", { className: "muted", textContent: r.time }), el("td", { textContent: known ? known.name : id || "Unknown model" }),
+      el("td", { className: "muted", textContent: r.effort ? `${r.effort} effort` : "" }),
+      el("td", { className: bad ? "fail" : "", textContent: bad || `${(r.ms / 1000).toFixed(1)} s` }));
+  }));
+
+  text("models-text", s.loading ? "Asking Claude Code which models it offers." : !s.cli.installed ? "Install Claude Code to see your models."
+    : s.cli.version ? `From Claude Code ${s.cli.version}. Pick an effort to copy the model name with it.` : "Claude Code didn't answer, so this short list may be out of date.");
+  $("refresh").disabled = s.loading;
+  const key = JSON.stringify([s.models, s.settings.model, s.settings.effort]);
+  if (key !== drawn) { drawn = key; lists(s); }
+  for (const b of document.querySelectorAll("[data-option]")) flip(b, s.settings[b.dataset.option]);
+  for (const [id, port] of [["p1", gw.port], ["p2", mock.port]]) if (!$("ports").dataset.edited) $(id).value = port;
+  text("foot", `${s.app} ${s.version}. Runs Claude Code. Not made or endorsed by Anthropic.`);
+}
+const COLORS = ["blue", "teal", "green", "violet", "plum"];
+$("colors").append(...COLORS.map(c => {
+  const b = el("button", { role: "radio", title: c[0].toUpperCase() + c.slice(1), ariaLabel: c, onclick: () => { color(c); call("set_option", "color", c); } });
+  b.dataset.color = c === "blue" ? "" : c;
+  if (c === "blue") b.style.background = "#2336d9";
+  return b;
+}));
+function color(name) {
+  const at = Math.max(0, COLORS.indexOf(name));
+  document.documentElement.dataset.color = COLORS[at];
+  [...$("colors").children].forEach((b, i) => b.setAttribute("aria-checked", i === at));
+}
+function flip(button, on, busy = false) { button.setAttribute("aria-checked", !!on); button.disabled = busy; }
+
+function lists(s) {
+  const isDefault = m => m.id === (s.aliases[s.settings.model] || s.settings.model);
+  const row = m => {
+    const ladder = m.efforts.length ? el("div", { className: "ladder" }, ...m.efforts.map(e => {
+      const b = el("button", { textContent: e, title: `Copy ${m.id}:${e}`, onclick: () => copy(`${m.id}:${e}`, `${m.id}:${e}`) });
+      b.style.setProperty("--n", s.efforts.indexOf(e) + 1);
+      b.style.gridColumn = s.efforts.indexOf(e) + 1;
+      return b;
+    })) : el("span", { className: "muted", textContent: "Effort can't be changed" });
+    const title = el("h3", { textContent: m.name });
+    if (isDefault(m)) title.append(el("span", { className: "tag", textContent: "Default" }));
+    return el("div", { className: "model" }, el("div", {}, title, el("span", { className: "mono", textContent: m.id })), ladder,
+      el("button", { className: "btn", textContent: "Copy", ariaLabel: `Copy ${m.id}`, onclick: () => copy(m.id, m.id) }));
+  };
+  const current = s.models.filter(m => m.alias), older = s.models.filter(m => !m.alias);
+  $("current").replaceChildren(...current.map(row)); $("older").replaceChildren(...older.map(row));
+  $("current").hidden = !current.length; $("older").hidden = $("older-title").hidden = !older.length;
+
+  const option = (value, label) => el("option", { value, textContent: label });
+  const cap = w => w[0].toUpperCase() + w.slice(1);
+  const values = [...current.map(m => option(m.alias, `${cap(m.alias)}, always the newest`)), ...s.models.map(m => option(m.id, m.name))];
+  if (!values.some(o => o.value === s.settings.model)) values.unshift(option(s.settings.model, s.settings.model));
+  $("model").replaceChildren(...values); $("model").value = s.settings.model;
+  $("effort").replaceChildren(option("", "Automatic"), ...s.efforts.map(e => option(e, cap(e)))); $("effort").value = s.settings.effort;
+}
+
+document.querySelector("nav").onclick = e => e.target.dataset.page && page(e.target.dataset.page);
+$("power").onclick = () => { S.servers.gateway.busy = true; render(S); call("toggle", "gateway"); };
+$("mock").onclick = () => { S.servers.mock.busy = true; render(S); call("toggle", "mock"); };
+$("copy-url").onclick = () => copy(S.url, "the base URL");
+$("copy-key").onclick = () => copy(S.key, "the gateway key");
+$("copy-mock").onclick = () => copy(`http://127.0.0.1:${S.servers.mock.port}`, "the test API address");
+$("reveal").onclick = () => { showKey = !showKey; render(S); };
+$("refresh").onclick = () => { S.loading = true; render(S); call("refresh"); };
+for (const b of document.querySelectorAll("[data-option]")) b.onclick = () => call("set_option", b.dataset.option, b.getAttribute("aria-checked") !== "true");
+$("model").onchange = e => call("set_option", "model", e.target.value);
+$("effort").onchange = e => call("set_option", "effort", e.target.value);
+$("ports").oninput = () => { $("ports").dataset.edited = "1"; };
+$("ports").onsubmit = async e => {
+  e.preventDefault();
+  const next = await call("set_ports", $("p1").value, $("p2").value);
+  if (!next.problem) { delete $("ports").dataset.edited; render(next); toast("Ports saved"); }
+};
+let armed;
+$("new-key").onclick = async () => {
+  const reset = () => { armed = null; text("new-key", "Make new key"); };
+  if (!armed) { text("new-key", "Replace the key?"); armed = setTimeout(reset, 4000); return; }
+  clearTimeout(armed); reset();
+  await call("new_key"); toast("New key made. Update it in your software.");
+};
+
+const dark = matchMedia("(prefers-color-scheme: dark)");
+function theme(isDark = dark.matches) {
+  document.documentElement.dataset.theme = isDark ? "dark" : "light";
+  window.pywebview?.api?.theme?.(isDark);
+}
+dark.onchange = () => theme();
+theme();
+addEventListener("pywebviewready", async () => {
+  theme();
+  for (;;) {
+    if (!window.paused) { try { render(await pywebview.api.state()); } catch (e) { console.error(e); } }
+    await new Promise(r => setTimeout(r, 600));
+  }
+});
+</script>
+</body>
+</html>

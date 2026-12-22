@@ -1,0 +1,9 @@
+.venv/
+build/
+newdist/
+*.spec
+__pycache__/
+
+# only the finished app is kept
+dist/*
+!dist/AgentGateway.exe

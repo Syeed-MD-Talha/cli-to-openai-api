@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+
+# private: the gateway key and local settings
+gateway_key.txt
+.env
+
+# editor and agent files for this PC only
+.agent-review/
+.claude/settings.local.json
