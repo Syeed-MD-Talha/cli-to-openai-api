@@ -148,3 +148,6 @@ client.chat.completions.create(model="haiku", messages=[{"role": "user", "conten
 
 ## Using it with Claude Code CLI
 Open the CLI in this folder; `CLAUDE.md` tells it how to start the server, inject faults, run your agent and read the request log. No MCP needed.
+
+## License
+[MIT](LICENSE)
